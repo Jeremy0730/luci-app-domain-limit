@@ -138,8 +138,8 @@ msgstr "然后"
 msgid "Free minutes"
 msgstr "可自由使用（分钟）"
 
-msgid "Normal use is allowed for this many minutes of real traffic. Then the action above applies. The count clears when the time window ends, or at midnight if the rule is always on."
-msgstr "这些分钟内可以正常使用，只统计真正有流量的时间。用完后执行上面的动作。时段结束时清零；如果全天生效，则在午夜清零。"
+msgid "Normal use is allowed for this many minutes of real traffic. Then the action above applies. The count clears when the time window ends, or at the Clear usage at time on the main switch if the rule is all day."
+msgstr "这些分钟内可以正常使用，只统计真正有流量的时间。用完后执行上面的动作。时段结束时清零；如果全天生效，则按总开关里的「清零时间」清零。"
 
 msgid "Step %d: after (minutes)"
 msgstr "第 %d 级：用满（分钟）"
@@ -197,6 +197,12 @@ msgstr "LAN 设备名"
 
 msgid "Leave empty to use the device of interface lan, usually br-lan."
 msgstr "留空则使用接口 lan 的设备，一般是 br-lan。"
+
+msgid "Clear usage at"
+msgstr "清零时间"
+
+msgid "When the daily free-minutes and step counters restart. Default is midnight (00:00). Set 06:00 so use after midnight still counts toward the previous day, which helps limit late-night use."
+msgstr "每天重新累计「可自由使用」和阶梯分钟的时间点。默认午夜（00:00）。设成 06:00 时，午夜之后仍算前一天，有助于限制熬夜使用。"
 
 msgid "Device names may contain only letters, digits, dots, underscores and hyphens"
 msgstr "设备名只能包含字母、数字、点、下划线和减号"

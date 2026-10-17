@@ -7,7 +7,7 @@ A LuCI app that limits or blocks selected apps and domains for selected devices 
 - **App presets**: pick Douyin, Kuaishou, Weibo, Xiaohongshu, Bilibili, iQIYI, Youku, TikTok, YouTube, Netflix, Instagram, Twitch, Steam, Windows Update or Apple software updates instead of typing domains; add extra domains as needed
 - **Limit or block**: cap download/upload in Mbps, or drop the traffic entirely
 - **Time windows**: apply a rule only on chosen weekdays between two times (windows may cross midnight, e.g. 22:00–07:00)
-- **Allowance**: let a device use the apps freely for N minutes within each time window, then apply the limit or block; the count is cleared when the window ends (at midnight for rules without a window)
+- **Allowance**: let a device use the apps freely for N minutes within each time window, then apply the limit or block; the count is cleared when the window ends (or at a configurable daily reset time, default midnight, for all-day rules)
 - **Steps**: a ladder inside one rule, for example 4 Mbps after 30 minutes, 2 Mbps after 60, and block after 90. Do not add a second rule to stack another limit
 
 - Works on: OpenWrt / ImmortalWrt 23.05 and later (fw4); 25.12 recommended
@@ -53,7 +53,7 @@ opkg install ./luci-app-domain-limit_*_all.ipk            # 24.10 and earlier
 
 Menu: Services → Domain Rate Limit.
 
-1. Turn on the main switch.
+1. Turn on the main switch. Optionally set **Clear usage at** (default `00:00`). For example `06:00` keeps late-night use on the previous day's counter so a limit hit at 23:59 is not cleared one minute later.
 2. Add a rule. On the **Rule** tab pick a device (MAC preferred), select apps and/or enter extra domains (`example.com` also matches all of its subdomains), then choose **Limit speed** with download/upload rates in Mbps, or **Block**.
 3. On the **Limit** tab pick one mode. Right away applies a limit or block as soon as the rule is in effect. Free for a while allows normal use for the minutes you enter, then applies one action. Tighten in steps fills up to three stages in that same rule, for example 4 Mbps down and up after 30 minutes, 2 Mbps after 60, and block after 90. Set the hours if it should not apply all day. A device can have only one rule; edit the existing rule instead of adding a second one for the same MAC or address.
 4. Save & Apply. The status section shows each rule's state (limiting, blocking, the current step rate, allowance left, outside time window), minutes used in the current window, collected IP addresses and dropped packets.
@@ -62,8 +62,8 @@ Notes:
 
 - App domain lists are best effort. Apps change their domains and some use their own DNS (HTTPDNS) or hard-coded IPs, so a few requests may slip through. Add missing domains under Extra domains.
 - Only minutes with real traffic (about 20 kbit/s or more) count towards the allowance. Usage is kept in RAM and starts from zero after a reboot.
-- Steps and free minutes count only minutes with real traffic, and clear when the time window ends (at midnight when the rule is all day). Traffic is unlimited before the first step. Each step has its own download and upload rate. At most 3 steps. Each device can have only one rule.
-- Time windows use the router's time zone (System → System). A window that crosses midnight, e.g. 22:00–07:00, is one window, so its allowance is not cleared at midnight. For a whole-day window set the same start and end time.
+- Steps and free minutes count only minutes with real traffic, and clear when the time window ends (or at the Clear usage at time when the rule is all day; default midnight). Traffic is unlimited before the first step. Each step has its own download and upload rate. At most 3 steps. Each device can have only one rule.
+- Time windows use the router's time zone (System → System). A window that crosses midnight, e.g. 22:00–07:00, is one window, so its allowance is not cleared at midnight or at Clear usage at; it clears when that overnight window ends. For a whole-day window set the same start and end time.
 
 - Limited devices must use the router as their DNS server. Private DNS on phones or secure DNS (DoH) in browsers bypasses domain matching. You can redirect LAN port 53 to the router in the firewall.
 - Software/hardware flow offloading, Turbo ACC, NSS and similar acceleration must be off, otherwise traffic bypasses the limit.

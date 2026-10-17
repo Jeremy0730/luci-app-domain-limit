@@ -387,6 +387,13 @@ return view.extend({
 			return true;
 		};
 
+		o = s.option(form.Value, 'reset_time', _('Clear usage at'));
+		o.placeholder = '00:00';
+		o.default = '00:00';
+		o.rmempty = true;
+		o.validate = validTime;
+		o.description = _('When the daily free-minutes and step counters restart. Default is midnight (00:00). Set 06:00 so use after midnight still counts toward the previous day, which helps limit late-night use.');
+
 		s = m.section(form.GridSection, 'rule', _('Rules'));
 		s.anonymous = true;
 		s.addremove = true;
@@ -533,7 +540,7 @@ return view.extend({
 		o.placeholder = '60';
 		o.rmempty = false;
 		o.depends('policy', 'later');
-		o.description = _('Normal use is allowed for this many minutes of real traffic. Then the action above applies. The count clears when the time window ends, or at midnight if the rule is always on.');
+		o.description = _('Normal use is allowed for this many minutes of real traffic. Then the action above applies. The count clears when the time window ends, or at the Clear usage at time on the main switch if the rule is all day.');
 
 		for (var i = 1; i <= 3; i++)
 			addStep(s, i);
