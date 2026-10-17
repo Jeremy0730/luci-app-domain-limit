@@ -7,7 +7,7 @@ LUCI_DESCRIPTION:=Limit or block selected apps and domains for selected devices 
 LUCI_DEPENDS:=+luci-base +firewall4 +dnsmasq-full
 LUCI_PKGARCH:=all
 
-PKG_VERSION:=2.2.0
+PKG_VERSION:=2.3.0
 PKG_RELEASE:=1
 PKG_LICENSE:=Apache-2.0
 PKG_MAINTAINER:=Jianlong Chen

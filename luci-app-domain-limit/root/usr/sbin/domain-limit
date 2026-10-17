@@ -669,7 +669,7 @@ apply_start() {
 }
 
 now_vars() {
-	local dow h m
+	local dow h m reset_t
 	set -- $(date '+%s %Y%m%d %u %H %M')
 	NOW_TS=$1
 	NOW_DATE=$2
@@ -681,12 +681,25 @@ now_vars() {
 	PREV_DAY=$(day_name $(( (dow + 5) % 7 + 1 )))
 	# Noon of the previous day, safe against DST shifts.
 	PREV_DATE=$(date -d "@$((NOW_TS - NOW_MIN * 60 - 43200))" '+%Y%m%d' 2>/dev/null)
+	# Usage day rolls at global reset_time (default midnight). Before that
+	# clock time, minutes still belong to the previous usage day.
+	RESET_MIN=0
+	USAGE_DATE="$NOW_DATE"
+	config_get reset_t global reset_time 00:00
+	if RESET_MIN=$(to_min "$reset_t"); then
+		:
+	else
+		RESET_MIN=0
+	fi
+	if [ "$NOW_MIN" -lt "$RESET_MIN" ]; then
+		USAGE_DATE="$PREV_DATE"
+	fi
 }
 
-# Sets WIN_KEY to the date the current window started; usage is counted per key.
+# Sets WIN_KEY to the usage-day key; usage is counted per key.
 in_window() {
 	local cfg="$1" sched days start stop s e
-	WIN_KEY="$NOW_DATE"
+	WIN_KEY="$USAGE_DATE"
 	config_get sched "$cfg" schedule always
 	[ "$sched" = window ] || return 0
 	config_get days "$cfg" weekdays
@@ -698,8 +711,9 @@ in_window() {
 	if [ "$s" -lt "$e" ]; then
 		[ "$NOW_MIN" -ge "$s" ] && [ "$NOW_MIN" -lt "$e" ] && has_day "$days" "$NOW_DAY"
 	elif [ "$s" -gt "$e" ]; then
-		# Window crosses midnight; the part after midnight belongs to the previous day.
+		# Window crosses midnight; keep one key for the whole overnight stretch.
 		if [ "$NOW_MIN" -ge "$s" ]; then
+			WIN_KEY="$NOW_DATE"
 			has_day "$days" "$NOW_DAY"
 		elif [ "$NOW_MIN" -lt "$e" ]; then
 			WIN_KEY="$PREV_DATE"
@@ -861,8 +875,8 @@ tick_one() {
 tick_all() {
 	local sid mark
 	[ -f "$NFT_TABLE" ] && [ -f "$RUN/map" ] || return 0
-	now_vars
 	config_load domain-limit
+	now_vars
 	read_counters
 	T0=""
 	T1=""
