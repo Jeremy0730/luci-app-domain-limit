@@ -482,6 +482,8 @@ apply_stop() {
 	fi
 	if [ "$nft" -eq 1 ] && command -v fw4 >/dev/null 2>&1; then
 		fw4 reload || log "fw4 reload failed"
+		# fw4 reload flushes rules but keeps chains; drop the now-empty chain.
+		nft delete chain inet fw4 domain_limit >/dev/null 2>&1 || true
 	fi
 	if [ "$DNS_REMOVED" -eq 1 ] && [ -x /etc/init.d/dnsmasq ]; then
 		/etc/init.d/dnsmasq restart || log "dnsmasq restart failed"
