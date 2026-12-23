@@ -22,6 +22,22 @@ Install only `domain-limit` on LuCI-free / pure-SSH firmware. Installing `luci-a
 - Works on: OpenWrt / ImmortalWrt 23.05 and later (fw4); 25.12 recommended
 - Architecture independent (noarch), runs on any device
 
+## Repository layout
+
+```
+domain-limit/                 # headless core (Makefile + files/)
+luci-app-domain-limit/        # LuCI UI (Makefile, htdocs/, root/, po/)
+tools/                        # local ipk/apk packagers (no SDK)
+  build_ipk.py                # builds .ipk (and calls build_apk.py)
+  build_apk.py                # builds .apk
+  common.py                   # shared package metadata / file collection
+  pkg-scripts/                # control scripts for local packagers
+    domain-limit/
+    luci-app-domain-limit/
+keys/                         # public keys for the GitHub Pages feed
+.github/workflows/build.yml   # SDK release builds + Pages publish
+```
+
 ## Installation
 
 ### Option 1: add the package feed (recommended)
@@ -170,6 +186,8 @@ The matching public keys are in [`keys/`](keys/). If a private key is lost, gene
 
 ```sh
 python tools/build_ipk.py   # writes dist/*.ipk and dist/*.apk for both packages
+# or apk only:
+python tools/build_apk.py
 ```
 
 ## License

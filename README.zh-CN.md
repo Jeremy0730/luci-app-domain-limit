@@ -22,6 +22,22 @@
 - 适用：OpenWrt / ImmortalWrt 23.05 及以上（fw4），推荐 25.12
 - 架构无关（noarch），所有机型通用
 
+## 仓库结构
+
+```
+domain-limit/                 # 无界面核心（Makefile + files/）
+luci-app-domain-limit/        # LuCI 界面（Makefile、htdocs/、root/、po/）
+tools/                        # 本地 ipk/apk 打包脚本（不需要 SDK）
+  build_ipk.py                # 生成 .ipk（并调用 build_apk.py）
+  build_apk.py                # 生成 .apk
+  common.py                   # 共享的包元数据 / 文件收集
+  pkg-scripts/                # 本地打包用的 control 脚本
+    domain-limit/
+    luci-app-domain-limit/
+keys/                         # GitHub Pages 软件源公钥
+.github/workflows/build.yml   # SDK 发布构建 + Pages 发布
+```
+
 ## 安装
 
 ### 方式一：添加软件源（推荐）
@@ -170,6 +186,8 @@ make package/luci-app-domain-limit/compile V=s
 
 ```sh
 python tools/build_ipk.py   # 输出两个包的 dist/*.ipk 和 dist/*.apk
+# 或只打 apk：
+python tools/build_apk.py
 ```
 
 ## 许可证

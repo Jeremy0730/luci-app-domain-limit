@@ -4,9 +4,8 @@
 import hashlib
 import struct
 from collections import defaultdict
-from pathlib import Path
 
-from build_ipk import DIST, META, PACKAGES, SCRIPTS, collect_data, lf, makefile_var
+from common import DIST, META, PACKAGES, SCRIPTS, collect_data, lf, makefile_var
 
 SCHEMA_PACKAGE = 0x676B6370
 ADB_INT = 0x10000000
