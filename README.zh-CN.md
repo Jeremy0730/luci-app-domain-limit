@@ -2,7 +2,16 @@
 
 [![English](https://img.shields.io/badge/English-switch-lightgrey)](README.md) [![简体中文](https://img.shields.io/badge/简体中文-当前-blue)](README.zh-CN.md)
 
-按设备（MAC 或 IPv4）对指定 App 和域名限速或禁止访问的 LuCI 插件，其它网站不受影响。
+按设备（MAC 或 IPv4）对指定 App 和域名限速或禁止访问，其它网站不受影响。
+
+本仓库提供 **两个软件包**：
+
+| 软件包 | 内容 | 依赖 |
+| --- | --- | --- |
+| **`domain-limit`** | 无界面核心：守护进程、init、UCI 配置、nftables/dnsmasq 集成、App 目录、命令行 | `firewall4`、`dnsmasq-full`（**不依赖** `luci-base` / Web） |
+| **`luci-app-domain-limit`** | 仅 LuCI 网页界面 | `luci-base`、`domain-limit` |
+
+无 LuCI / 纯 SSH 固件只需安装 `domain-limit`。安装 `luci-app-domain-limit` 会自动带上核心包（与旧版单包安装兼容）。
 
 - **App 预设**：直接勾选抖音、快手、微博、小红书、哔哩哔哩、爱奇艺、优酷、TikTok、YouTube、Netflix、Instagram、Twitch、Steam、Windows 更新、苹果系统更新，不用自己找域名；也可以再补充额外域名
 - **限速或禁止**：按 Mbps 限制上下行，或者直接断开
@@ -11,12 +20,11 @@
 - **阶梯限制**：写在同一条规则里，一次配完，最多 3 级。例如用满 30 分钟后 4 Mbps，60 分钟后 2 Mbps，90 分钟后禁止。一台设备只能有一条规则
 
 - 适用：OpenWrt / ImmortalWrt 23.05 及以上（fw4），推荐 25.12
-- 依赖：`luci-base`、`firewall4`、`dnsmasq-full`
 - 架构无关（noarch），所有机型通用
 
 ## 安装
 
-### 方式一：添加软件源（推荐，之后可在「系统 → 软件包」里搜到和升级）
+### 方式一：添加软件源（推荐）
 
 **25.12 及以上（apk）**
 
@@ -24,7 +32,9 @@
 wget -O /etc/apk/keys/domain-limit.pem https://jeremy0730.github.io/luci-app-domain-limit/keys/domain-limit.pem
 echo https://jeremy0730.github.io/luci-app-domain-limit/apk/packages.adb >> /etc/apk/repositories.d/customfeeds.list
 apk update
-apk add luci-app-domain-limit luci-i18n-domain-limit-zh-cn
+apk add domain-limit                 # 仅核心（无界面）
+# 或：
+apk add luci-app-domain-limit        # LuCI 界面 + 核心
 ```
 
 **24.10 及以下（opkg）**
@@ -33,8 +43,12 @@ apk add luci-app-domain-limit luci-i18n-domain-limit-zh-cn
 wget -O /etc/opkg/keys/bea6a2687ea8c643 https://jeremy0730.github.io/luci-app-domain-limit/keys/bea6a2687ea8c643
 echo 'src/gz domain_limit https://jeremy0730.github.io/luci-app-domain-limit/ipk' >> /etc/opkg/customfeeds.conf
 opkg update
-opkg install luci-app-domain-limit luci-i18n-domain-limit-zh-cn
+opkg install domain-limit            # 仅核心（无界面）
+# 或：
+opkg install luci-app-domain-limit   # LuCI 界面 + 核心
 ```
+
+若需要简体中文 LuCI 界面，再安装 `luci-i18n-domain-limit-zh-cn`（配合界面包）。
 
 添加软件源后，也可以在 LuCI「系统 → 软件包」里点「更新列表」，再搜索 `domain-limit` 安装。
 
@@ -43,22 +57,67 @@ opkg install luci-app-domain-limit luci-i18n-domain-limit-zh-cn
 从 [Releases](https://github.com/Jeremy0730/luci-app-domain-limit/releases) 下载对应格式的包，在「系统 → 软件包 → 上传软件包」安装，或：
 
 ```sh
-apk add --allow-untrusted ./luci-app-domain-limit-*.apk   # 25.12+
-opkg install ./luci-app-domain-limit_*_all.ipk            # 24.10-
+# 仅核心
+apk add --allow-untrusted ./domain-limit-*.apk
+opkg install ./domain-limit_*_all.ipk
+
+# 完整网页界面（需要 / 会安装 domain-limit）
+apk add --allow-untrusted ./luci-app-domain-limit-*.apk
+opkg install ./luci-app-domain-limit_*_all.ipk
 ```
 
-## 使用
+## 使用（LuCI）
 
-菜单位置：「服务 → 域名限速」。
+菜单位置：「服务 → 域名限速」。需要已安装 `luci-app-domain-limit`。
 
 1. 打开总开关。可在总开关里设置「清零时间」（默认 `00:00`）。例如设成 `06:00`，午夜之后的使用仍算前一天，23:59 刚到上限不会下一分钟就解除。
 2. 添加规则。在「规则」页选择设备（MAC 优先），勾选 App 和/或填写额外域名（`example.com` 会同时匹配所有子域名），动作选「限速」并填写上下行速率（Mbps），或选「禁止访问」。
 3. 在「限制」页选一种方式。马上限制：规则一生效就限速或禁止。先放开：填写可自由使用的分钟，用完后只执行一次动作。逐级收紧：在同一条规则里最多填 3 级，例如 30 分钟后下行/上行 4 Mbps，60 分钟后 2 Mbps，90 分钟后禁止。需要的话再设置每天的生效小时。一台设备只能有一条规则；同一 MAC 或地址请编辑已有规则，不要再新建。
 4. 保存并应用。页面上方会显示每条规则的状态（限速中、禁止中、阶梯当前速率、时长未用完、不在生效时段）、当前时段已用分钟、已收录的 IP 数量和丢包计数。
 
+## 使用（UCI / SSH，无 LuCI）
+
+只安装 `domain-limit` 时，用 UCI 和命令行配置即可。
+
+打开总开关并设置每日清零时间：
+
+```sh
+uci set domain-limit.global.enabled='1'
+uci set domain-limit.global.reset_time='00:00'
+```
+
+添加规则示例（某 MAC 全天对 YouTube 限速 4 Mbps 上下行）：
+
+```sh
+uci add domain-limit rule
+uci set domain-limit.@rule[-1].enabled='1'
+uci set domain-limit.@rule[-1].name='客厅电视'
+uci set domain-limit.@rule[-1].device='aa:bb:cc:dd:ee:ff'
+uci add_list domain-limit.@rule[-1].app='youtube'
+uci set domain-limit.@rule[-1].policy='now'
+uci set domain-limit.@rule[-1].action='limit'
+uci set domain-limit.@rule[-1].dl_mbps='4'
+uci set domain-limit.@rule[-1].ul_mbps='4'
+uci set domain-limit.@rule[-1].schedule='always'
+uci commit domain-limit
+/etc/init.d/domain-limit enable
+/etc/init.d/domain-limit restart
+```
+
+常用命令：
+
+```sh
+domain-limit-status          # JSON 状态（与 LuCI 页面相同数据）
+domain-limit refresh         # 刷新 nft 集合 / 重新检查阶梯
+domain-limit stop            # 拆除 nft/dnsmasq 集成
+uci show domain-limit        # 查看配置
+```
+
+`list app` 的 id 与 `/usr/share/domain-limit/apps.json` 一致（例如 `douyin`、`bilibili`、`youtube`、`netflix`、`steam`）。额外域名用 `list domain 'example.com'`。
+
 注意：
 
-- App 域名列表尽量收全但不保证完整。App 会更换域名，有些还用自带的 DNS（HTTPDNS）或写死的 IP，可能有少量请求漏过，缺的域名可以填在「额外域名」里。
+- App 域名列表尽量收全但不保证完整。App 会更换域名，有些还用自带的 DNS（HTTPDNS）或写死的 IP，可能有少量请求漏过，缺的域名可以填在「额外域名」/`list domain` 里。
 - 可用时长只统计真正有流量（约 20 kbit/s 以上）的分钟。用量保存在内存里，路由器重启后从零开始。
 - 阶梯和可自由使用的分钟一样，只统计真正有流量的分钟，并随时段结束清零（全天生效则按总开关里的清零时间清零，默认午夜）。第一级之前不限速。每一级分别填写下行和上行。最多 3 级。每台设备只能有一条规则。
 - 时段按路由器的时区计算（「系统 → 系统」）。跨午夜的时段（例如 22:00–07:00）算同一个时段，不会在午夜或清零时间打断，要等这个跨夜时段结束才清零。想设全天，把开始和结束设成同一个时间。
@@ -83,16 +142,17 @@ opkg install ./luci-app-domain-limit_*_all.ipk            # 24.10-
 echo "src-git domain_limit https://github.com/Jeremy0730/luci-app-domain-limit.git" >> feeds.conf.default
 ./scripts/feeds update -a
 ./scripts/feeds install -a
+make package/domain-limit/compile V=s
 make package/luci-app-domain-limit/compile V=s
 ```
 
-也可以把 `luci-app-domain-limit/` 目录复制到 `feeds/luci/applications/` 或 `package/` 下编译。
+也可以把 `domain-limit/` 和 `luci-app-domain-limit/` 目录复制到 `package/`（或 LuCI applications feed）下编译。
 
 ### GitHub Actions
 
-`.github/workflows/build.yml` 用 ImmortalWrt SDK 编译 apk（25.12）和 ipk（24.10）两种格式，并生成签名的软件源索引。
+`.github/workflows/build.yml` 用 ImmortalWrt SDK 编译 apk（25.12）和 ipk（24.10）两种格式的 **`domain-limit` 与 `luci-app-domain-limit`**，并生成签名的软件源索引。
 
-推送 `v*` 标签（必须与 Makefile 里的 `PKG_VERSION` 一致，例如 `v1.0.0`）时会：
+推送 `v*` 标签（必须与两个 Makefile 里的 `PKG_VERSION` 一致，例如 `v2.4.0`）时会：
 
 1. 把安装包上传到 GitHub Release；
 2. 把软件源发布到 GitHub Pages：`https://jeremy0730.github.io/luci-app-domain-limit/`。
@@ -109,7 +169,7 @@ make package/luci-app-domain-limit/compile V=s
 ### 本地快速打包（不需要 SDK，不含翻译）
 
 ```sh
-python tools/build_ipk.py   # 输出 dist/*.ipk 和 dist/*.apk
+python tools/build_ipk.py   # 输出两个包的 dist/*.ipk 和 dist/*.apk
 ```
 
 ## 许可证
