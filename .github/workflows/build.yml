@@ -22,9 +22,13 @@ jobs:
 
       - name: Check executable bits
         run: |
-          cd luci-app-domain-limit
-          for f in root/etc/init.d/domain-limit root/usr/sbin/domain-limit root/usr/sbin/domain-limit-status; do
-            test -x "$f" || { echo "::error file=luci-app-domain-limit/$f::not executable, run: git update-index --chmod=+x luci-app-domain-limit/$f"; exit 1; }
+          for f in \
+            domain-limit/files/etc/init.d/domain-limit \
+            domain-limit/files/usr/sbin/domain-limit \
+            domain-limit/files/usr/sbin/domain-limit-status \
+            domain-limit/files/etc/hotplug.d/iface/99-domain-limit
+          do
+            test -x "$f" || { echo "::error file=$f::not executable, run: git update-index --chmod=+x $f"; exit 1; }
           done
 
       - name: Require signing keys for releases
@@ -39,15 +43,17 @@ jobs:
       - name: Check tag matches PKG_VERSION
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
-          ver=$(sed -n 's/^PKG_VERSION:=//p' luci-app-domain-limit/Makefile)
-          test "v$ver" = "$GITHUB_REF_NAME" || { echo "::error::tag $GITHUB_REF_NAME != PKG_VERSION $ver"; exit 1; }
+          ver_core=$(sed -n 's/^PKG_VERSION:=//p' domain-limit/Makefile)
+          ver_ui=$(sed -n 's/^PKG_VERSION:=//p' luci-app-domain-limit/Makefile)
+          test "$ver_core" = "$ver_ui" || { echo "::error::PKG_VERSION mismatch: domain-limit=$ver_core luci-app-domain-limit=$ver_ui"; exit 1; }
+          test "v$ver_core" = "$GITHUB_REF_NAME" || { echo "::error::tag $GITHUB_REF_NAME != PKG_VERSION $ver_core"; exit 1; }
 
       - name: Build with ImmortalWrt SDK
         uses: openwrt/gh-action-sdk@main
         env:
           CONTAINER: immortalwrt/sdk
           ARCH: ${{ matrix.sdk }}
-          PACKAGES: luci-app-domain-limit
+          PACKAGES: domain-limit luci-app-domain-limit
           INDEX: 1
           NO_REFRESH_CHECK: 1
           NO_SHFMT_CHECK: 1
@@ -90,14 +96,24 @@ jobs:
           cp -r keys site/keys
           base="https://${GITHUB_REPOSITORY_OWNER,,}.github.io/${GITHUB_REPOSITORY#*/}"
           {
-            echo '<!doctype html><meta charset="utf-8"><title>luci-app-domain-limit feed</title><pre>'
+            echo '<!doctype html><meta charset="utf-8"><title>domain-limit feed</title><pre>'
+            echo "Packages:"
+            echo "  domain-limit              headless core (UCI / SSH, no LuCI)"
+            echo "  luci-app-domain-limit     LuCI web UI (depends on domain-limit)"
+            echo
             echo "apk (OpenWrt/ImmortalWrt 25.12+):"
             echo "  wget -O /etc/apk/keys/domain-limit.pem $base/keys/domain-limit.pem"
             echo "  echo $base/apk/packages.adb >> /etc/apk/repositories.d/customfeeds.list"
+            echo "  apk update"
+            echo "  apk add domain-limit                  # headless"
+            echo "  apk add luci-app-domain-limit         # web UI (+ core)"
             echo
             echo "opkg (24.10 and older):"
             for k in keys/*; do [ "${k##*/}" = domain-limit.pem ] || echo "  wget -O /etc/opkg/keys/${k##*/} $base/$k"; done
             echo "  echo 'src/gz domain_limit $base/ipk' >> /etc/opkg/customfeeds.conf"
+            echo "  opkg update"
+            echo "  opkg install domain-limit             # headless"
+            echo "  opkg install luci-app-domain-limit    # web UI (+ core)"
             echo '</pre>'
           } > site/index.html
           find site -type f | sort

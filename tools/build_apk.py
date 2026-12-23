@@ -1,15 +1,13 @@
 #!/usr/bin/env python3
-"""Build an apk-tools v3 package for ImmortalWrt (apk add)."""
+"""Build apk-tools v3 packages for ImmortalWrt (apk add)."""
 
 import hashlib
 import struct
 from collections import defaultdict
 from pathlib import Path
 
-from build_ipk import DIST, PKG, PKG_RELEASE, PKG_VERSION, SCRIPTS, collect_data, lf
+from build_ipk import DIST, META, PACKAGES, SCRIPTS, collect_data, lf, makefile_var
 
-VERSION = f"{PKG_VERSION}-r{PKG_RELEASE}"
-OUT = DIST / f"{PKG}-{VERSION}.apk"
 SCHEMA_PACKAGE = 0x676B6370
 ADB_INT = 0x10000000
 ADB_BLOB8 = 0x80000000
@@ -76,8 +74,8 @@ class Adb:
         self.buf[at:at + 20] = digest
 
 
-def read_script(name: str) -> bytes:
-    return lf((SCRIPTS / name).read_bytes())
+def read_script(pkg: str, name: str) -> bytes:
+    return lf((SCRIPTS / pkg / name).read_bytes())
 
 
 def upgrade_script(postinst: bytes) -> bytes:
@@ -109,30 +107,35 @@ def block(kind: int, payload: bytes) -> bytes:
     return header + payload + (b"\0" * pad)
 
 
-def stage_files():
+def stage_files(pkg: str):
     files = []
-    for arc, data, mode in collect_data():
+    for arc, data, mode in collect_data(pkg):
         files.append((arc[2:], data, mode & 0o777))
 
-    config = next(data for arc, data, _mode in files if arc == "etc/config/domain-limit")
-    conf = "/etc/config/domain-limit"
-    conffiles = (conf + "\n").encode("ascii")
-    static = f"{conf} {hashlib.sha256(config).hexdigest()}\n".encode("ascii")
-    meta = "lib/apk/packages/" + PKG
+    meta = "lib/apk/packages/" + pkg
     names = [arc for arc, _data, _mode in files]
-    names.extend([
-        meta + ".conffiles",
-        meta + ".conffiles_static",
-        meta + ".list",
-    ])
-    listing = "".join(f"/{name}\n" for name in sorted(names)).encode("ascii")
-    files.append((meta + ".conffiles", conffiles, 0o644))
-    files.append((meta + ".conffiles_static", static, 0o644))
-    files.append((meta + ".list", listing, 0o644))
+    if META[pkg]["conffiles"]:
+        config = next(data for arc, data, _mode in files if arc == "etc/config/domain-limit")
+        conf = "/etc/config/domain-limit"
+        conffiles = (conf + "\n").encode("ascii")
+        static = f"{conf} {hashlib.sha256(config).hexdigest()}\n".encode("ascii")
+        names.extend([
+            meta + ".conffiles",
+            meta + ".conffiles_static",
+            meta + ".list",
+        ])
+        listing = "".join(f"/{name}\n" for name in sorted(names)).encode("ascii")
+        files.append((meta + ".conffiles", conffiles, 0o644))
+        files.append((meta + ".conffiles_static", static, 0o644))
+        files.append((meta + ".list", listing, 0o644))
+    else:
+        names.append(meta + ".list")
+        listing = "".join(f"/{name}\n" for name in sorted(names)).encode("ascii")
+        files.append((meta + ".list", listing, 0o644))
     return files
 
 
-def build_package(files):
+def build_package(pkg: str, version: str, files):
     db = Adb()
     grouped = defaultdict(list)
     directories = {""}
@@ -169,32 +172,28 @@ def build_package(files):
             dir_slots[3] = db.obj({i + 1: value for i, value in enumerate(file_values)})
         dir_values.append(db.obj(dir_slots))
 
-    postinst = read_script("postinst")
+    postinst = read_script(pkg, "postinst")
     scripts = db.obj({
         3: db.blob(postinst),
-        4: db.blob(read_script("prerm")),
-        5: db.blob(read_script("postrm")),
+        4: db.blob(read_script(pkg, "prerm")),
+        5: db.blob(read_script(pkg, "postrm")),
         7: db.blob(upgrade_script(postinst)),
     })
     depends = db.obj({
         i + 1: dep(db, name)
-        for i, name in enumerate((
-            "dnsmasq-full",
-            "firewall4",
-            "luci-base",
-        ))
+        for i, name in enumerate(META[pkg]["depends"])
     })
     identity_at = len(db.buf) + 1
     identity = db.blob(b"\0" * 20)
     installed = sum(len(data) for _arc, data, _mode in files) or 1
     info = db.obj({
-        1: db.blob(PKG.encode("ascii")),
-        2: db.blob(VERSION.encode("ascii")),
+        1: db.blob(pkg.encode("ascii")),
+        2: db.blob(version.encode("ascii")),
         3: identity,
-        4: db.blob(b"Limit per-device bandwidth for selected domains"),
+        4: db.blob(META[pkg]["description"].encode("ascii")),
         5: db.blob(b"noarch"),
         6: db.blob(b"Apache-2.0"),
-        7: db.blob(PKG.encode("ascii")),
+        7: db.blob(pkg.encode("ascii")),
         8: db.blob(b"Jianlong Chen"),
         12: db.integer(installed),
         15: depends,
@@ -247,7 +246,7 @@ def obj_at(payload, val):
     return [u32(payload, off + 4 * i) for i in range(1, count)]
 
 
-def verify(package, file_index, identity_at):
+def verify(pkg: str, version: str, package, file_index, identity_at):
     if package[:4] != b"ADB.":
         raise SystemExit("missing ADB header")
     if u32(package, 4) != SCHEMA_PACKAGE:
@@ -258,16 +257,16 @@ def verify(package, file_index, identity_at):
         raise SystemExit("unexpected adb header")
     root = obj_at(payload, u32(payload, 4))
     info = obj_at(payload, root[0])
-    if blob_at(payload, info[0]) != PKG.encode():
+    if blob_at(payload, info[0]) != pkg.encode():
         raise SystemExit("package name mismatch")
-    if blob_at(payload, info[1]) != VERSION.encode():
+    if blob_at(payload, info[1]) != version.encode():
         raise SystemExit("version mismatch")
     if blob_at(payload, info[4]) != b"noarch":
         raise SystemExit("arch mismatch")
     depends = [blob_at(payload, obj_at(payload, item)[0]) for item in obj_at(payload, info[14])]
-    expect = [b"dnsmasq-full", b"firewall4", b"luci-base"]
+    expect = [name.encode("ascii") for name in META[pkg]["depends"]]
     if depends != expect:
-        raise SystemExit(f"depends mismatch: {depends}")
+        raise SystemExit(f"depends mismatch for {pkg}: {depends}")
 
     zeroed = bytearray(payload)
     zeroed[identity_at:identity_at + 20] = b"\0" * 20
@@ -290,23 +289,44 @@ def verify(package, file_index, identity_at):
             path_idx, got_file = struct.unpack_from("<II", package, data_off)
             body = package[data_off + 8:data_off + 8 + size]
             if kind != 2 or path_idx != dir_i or got_file != file_i:
-                raise SystemExit(f"data block index mismatch at {dir_i},{file_i}")
+                raise SystemExit(f"file data block index mismatch at {dir_i},{file_i}")
             if body != file_index[(dir_i, file_i)] or hashlib.sha256(body).digest() != blob_at(payload, slots[4]):
                 raise SystemExit(f"file hash mismatch at {dir_i},{file_i}")
             cursor += (block_raw + 7) & ~7
             seen += 1
     if seen != len(file_index) or cursor != len(package):
         raise SystemExit(f"trailing data: seen {seen} cursor {cursor} len {len(package)}")
-    print(f"verified {PKG} {VERSION}: {seen} files, {len(depends)} depends")
+    print(f"verified {pkg} {version}: {seen} files, {len(depends)} depends")
+
+
+def build_one(pkg: str, version: str | None = None):
+    if version is None:
+        version = f"{makefile_var(pkg, 'PKG_VERSION')}-r{makefile_var(pkg, 'PKG_RELEASE')}"
+    elif "-" in version and not version.rsplit("-", 1)[-1].startswith("r"):
+        # ipk uses 2.4.0-1; apk uses 2.4.0-r1
+        ver, rel = version.rsplit("-", 1)
+        version = f"{ver}-r{rel}"
+    files = stage_files(pkg)
+    package, file_index, identity_at = build_package(pkg, version, files)
+    verify(pkg, version, package, file_index, identity_at)
+    out = DIST / f"{pkg}-{version}.apk"
+    DIST.mkdir(parents=True, exist_ok=True)
+    out.write_bytes(package)
+    print(f"wrote {out} ({len(package)} bytes)")
+    return out
+
+
+def build_all(built=None):
+    if built is None:
+        for pkg in PACKAGES:
+            build_one(pkg)
+        return
+    for pkg, version, _members in built:
+        build_one(pkg, version)
 
 
 def main():
-    files = stage_files()
-    package, file_index, identity_at = build_package(files)
-    verify(package, file_index, identity_at)
-    OUT.parent.mkdir(parents=True, exist_ok=True)
-    OUT.write_bytes(package)
-    print(f"wrote {OUT} ({len(package)} bytes)")
+    build_all()
 
 
 if __name__ == "__main__":

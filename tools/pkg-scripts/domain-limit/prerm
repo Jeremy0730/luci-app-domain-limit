@@ -1,0 +1,8 @@
+#!/bin/sh
+if [ -z "${IPKG_INSTROOT}" ]; then
+	if [ -x /etc/init.d/domain-limit ]; then
+		/etc/init.d/domain-limit stop || true
+		/etc/init.d/domain-limit disable || true
+	fi
+fi
+exit 0

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Quick local build of an opkg .ipk and an apk-tools v3 package without the SDK.
+"""Quick local build of opkg .ipk and apk-tools v3 packages without the SDK.
 
 The packages carry no translations; release builds come from the SDK (see .github/workflows).
 """
@@ -9,24 +9,11 @@ import re
 import tarfile
 from pathlib import Path
 
-PKG = "luci-app-domain-limit"
 REPO = Path(__file__).resolve().parent.parent
-ROOT = REPO / PKG
 SCRIPTS = Path(__file__).resolve().parent / "pkg-scripts"
 DIST = REPO / "dist"
 
-
-def makefile_var(name: str) -> str:
-    m = re.search(rf"^{name}:=(.*)$", (ROOT / "Makefile").read_text(encoding="utf-8"), re.M)
-    if not m:
-        raise SystemExit(f"{name} missing from Makefile")
-    return m.group(1).strip()
-
-
-PKG_VERSION = makefile_var("PKG_VERSION")
-PKG_RELEASE = makefile_var("PKG_RELEASE")
-VERSION = f"{PKG_VERSION}-{PKG_RELEASE}"
-OUT = DIST / f"{PKG}_{VERSION}_all.ipk"
+PACKAGES = ("domain-limit", "luci-app-domain-limit")
 
 EXECUTABLE = {
     "etc/init.d/domain-limit",
@@ -35,18 +22,50 @@ EXECUTABLE = {
     "usr/sbin/domain-limit-status",
 }
 
+META = {
+    "domain-limit": {
+        "depends": ("firewall4", "dnsmasq-full"),
+        "section": "net",
+        "description": "Limit per-device bandwidth for selected domains",
+        "conffiles": True,
+    },
+    "luci-app-domain-limit": {
+        "depends": ("luci-base", "domain-limit"),
+        "section": "luci",
+        "description": "LuCI support for per-device domain rate limit",
+        "conffiles": False,
+    },
+}
+
+
+def makefile_var(pkg: str, name: str) -> str:
+    m = re.search(
+        rf"^{name}:=(.*)$",
+        (REPO / pkg / "Makefile").read_text(encoding="utf-8"),
+        re.M,
+    )
+    if not m:
+        raise SystemExit(f"{name} missing from {pkg}/Makefile")
+    return m.group(1).strip()
+
 
 def lf(data: bytes) -> bytes:
     return data.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
 
 
-def collect_data():
+def collect_data(pkg: str):
     files = []
-    mapping = [
-        (ROOT / "root", ""),
-        (ROOT / "htdocs" / "luci-static", "www/luci-static"),
-    ]
+    if pkg == "domain-limit":
+        mapping = [(REPO / "domain-limit" / "files", "")]
+    else:
+        root = REPO / "luci-app-domain-limit"
+        mapping = [
+            (root / "root", ""),
+            (root / "htdocs" / "luci-static", "www/luci-static"),
+        ]
     for src_root, dest_root in mapping:
+        if not src_root.exists():
+            continue
         for path in sorted(src_root.rglob("*")):
             if not path.is_file():
                 continue
@@ -54,6 +73,8 @@ def collect_data():
             arc = f"{dest_root}/{rel}" if dest_root else rel
             mode = 0o755 if arc in EXECUTABLE else 0o644
             files.append((f"./{arc}", lf(path.read_bytes()), mode))
+    if not files:
+        raise SystemExit(f"no files collected for {pkg}")
     return files
 
 
@@ -83,24 +104,35 @@ def ar_member(name: str, data: bytes) -> bytes:
     return header + data + pad
 
 
-def main():
-    data_members = collect_data()
+def build_ipk(pkg: str):
+    meta = META[pkg]
+    version = f"{makefile_var(pkg, 'PKG_VERSION')}-{makefile_var(pkg, 'PKG_RELEASE')}"
+    out = DIST / f"{pkg}_{version}_all.ipk"
+    scripts = SCRIPTS / pkg
+
+    data_members = collect_data(pkg)
     installed = sum(len(data) for _, data, _ in data_members)
     control = "\n".join([
-        f"Package: {PKG}",
-        f"Version: {VERSION}",
-        "Depends: luci-base, firewall4, dnsmasq-full",
-        "Section: luci",
+        f"Package: {pkg}",
+        f"Version: {version}",
+        f"Depends: {', '.join(meta['depends'])}",
+        f"Section: {meta['section']}",
         "Architecture: all",
         f"Installed-Size: {(installed + 1023) // 1024}",
         "Maintainer: Jianlong Chen",
         "License: Apache-2.0",
-        "Description: Limit per-device bandwidth for selected domains",
+        f"Description: {meta['description']}",
         "",
     ]).encode("ascii")
     control_members = [("./control", control, 0o644)]
-    for name in ("postinst", "prerm", "postrm", "conffiles"):
-        raw = lf((SCRIPTS / name).read_bytes())
+    script_names = ["postinst", "prerm", "postrm"]
+    if meta["conffiles"]:
+        script_names.append("conffiles")
+    for name in script_names:
+        path = scripts / name
+        if not path.exists():
+            raise SystemExit(f"missing {path}")
+        raw = lf(path.read_bytes())
         mode = 0o755 if name != "conffiles" else 0o644
         control_members.append((f"./{name}", raw, mode))
 
@@ -110,11 +142,16 @@ def main():
     payload += ar_member("control.tar.gz", tar_gz(control_members))
     payload += ar_member("data.tar.gz", tar_gz(data_members))
 
-    OUT.parent.mkdir(parents=True, exist_ok=True)
-    OUT.write_bytes(payload)
-    print(f"wrote {OUT} ({len(payload)} bytes)")
-    from build_apk import main as build_apk
-    build_apk()
+    DIST.mkdir(parents=True, exist_ok=True)
+    out.write_bytes(payload)
+    print(f"wrote {out} ({len(payload)} bytes)")
+    return pkg, version, data_members
+
+
+def main():
+    built = [build_ipk(pkg) for pkg in PACKAGES]
+    from build_apk import build_all
+    build_all(built)
 
 
 if __name__ == "__main__":
