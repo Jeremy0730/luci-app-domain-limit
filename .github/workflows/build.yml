@@ -18,7 +18,7 @@ jobs:
           - format: ipk
             sdk: x86_64-openwrt-24.10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Check executable bits
         run: |
@@ -66,7 +66,7 @@ jobs:
           cp bin/packages/*/action/* feed/${{ matrix.format }}/
           ls -l feed/${{ matrix.format }}
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: feed-${{ matrix.format }}
           path: feed/
@@ -83,9 +83,9 @@ jobs:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: feed-*
           path: site
@@ -119,18 +119,18 @@ jobs:
           find site -type f | sort
 
       - name: GitHub release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           generate_release_notes: true
           files: |
             site/apk/*.apk
             site/ipk/*.ipk
 
-      - uses: actions/configure-pages@v5
+      - uses: actions/configure-pages@v6
 
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v4
         with:
           path: site
 
       - id: deploy
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
