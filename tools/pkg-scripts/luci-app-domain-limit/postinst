@@ -1,0 +1,8 @@
+#!/bin/sh
+if [ -z "${IPKG_INSTROOT}" ]; then
+	rm -rf /tmp/luci-indexcache /tmp/luci-indexcache.* /tmp/luci-modulecache
+	if [ -x /etc/init.d/rpcd ]; then
+		/etc/init.d/rpcd reload || true
+	fi
+fi
+exit 0
